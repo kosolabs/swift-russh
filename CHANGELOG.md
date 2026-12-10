@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/kosolabs/swift-russh/compare/v0.9.0...v0.9.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* stop connecting and logging in when the task is cancelled ([#42](https://github.com/kosolabs/swift-russh/issues/42)) ([2907b39](https://github.com/kosolabs/swift-russh/commit/2907b395ab07bd259ecfdbfec0debbd0346cb5fd))
+
 ## [0.9.0](https://github.com/kosolabs/swift-russh/compare/v0.8.0...v0.9.0) (2026-11-12)
 
 
