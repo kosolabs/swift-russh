@@ -10,10 +10,11 @@ use russh::{Channel, Disconnect, Preferred, cipher};
 use tokio::net::TcpStream;
 use tokio::sync::RwLock;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::{ConnectionFailureKind, Result, RusshError};
 use crate::keys::PrivateKey;
-use crate::runtime::run;
+use crate::runtime::{Cancellation, run, run_until_cancelled};
 
 static CIPHERS: &[cipher::Name] = &[
     cipher::AES_128_GCM,
@@ -64,6 +65,7 @@ pub(crate) struct SessionInner {
     handle: RwLock<Option<Handle<ClientHandler>>>,
     closed: AtomicBool,
     host_key: Arc<Mutex<Option<HostKey>>>,
+    cancellation: CancellationToken,
     pub(crate) timeout: Duration,
 }
 
@@ -134,9 +136,17 @@ pub struct Session {
     pub(crate) inner: Arc<SessionInner>,
 }
 
+/// Cancelling `cancellation` stops the connection attempt, and later any login
+/// still waiting for the server.
 #[uniffi::export]
-pub async fn connect(host: String, port: u16, timeout_secs: u64) -> Result<Arc<Session>> {
-    run(async move {
+pub async fn connect(
+    host: String,
+    port: u16,
+    timeout_secs: u64,
+    cancellation: Arc<Cancellation>,
+) -> Result<Arc<Session>> {
+    let token = cancellation.token.clone();
+    run_until_cancelled(token.clone(), async move {
         let timeout_duration = Duration::from_secs(timeout_secs.max(1));
         let stream = connect_tcp(&host, port, timeout_duration).await?;
         let host_key = Arc::new(Mutex::new(None));
@@ -157,6 +167,7 @@ pub async fn connect(host: String, port: u16, timeout_secs: u64) -> Result<Arc<S
                 handle: RwLock::new(Some(handle)),
                 closed: AtomicBool::new(false),
                 host_key,
+                cancellation: token,
                 timeout: timeout_duration,
             }),
         }))
@@ -248,24 +259,35 @@ impl Session {
     }
 
     pub async fn authenticate_none(&self, user: String) -> Result<()> {
-        let inner = self.inner.clone();
-        run(async move { inner.authenticate(Auth::None { user }).await }).await
+        self.authenticate(Auth::None { user }).await
     }
 
     pub async fn authenticate_password(&self, user: String, password: String) -> Result<()> {
-        let inner = self.inner.clone();
-        run(async move { inner.authenticate(Auth::Password { user, password }).await }).await
+        self.authenticate(Auth::Password { user, password }).await
     }
 
     pub async fn authenticate_key(&self, user: String, key: Arc<PrivateKey>) -> Result<()> {
+        self.authenticate(Auth::PublicKey { user, key: key.key.clone() }).await
+    }
+}
+
+impl Session {
+    async fn authenticate(&self, auth: Auth) -> Result<()> {
         let inner = self.inner.clone();
-        let key = key.key.clone();
-        run(async move { inner.authenticate(Auth::PublicKey { user, key }).await }).await
+        run_until_cancelled(self.inner.cancellation.clone(), async move {
+            inner.authenticate(auth).await
+        })
+        .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use russh::server;
+    use tokio::net::TcpListener;
+    use tokio::sync::Notify;
+    use tokio::task::JoinHandle;
+
     use super::*;
     use ConnectionFailureKind::*;
 
@@ -329,5 +351,63 @@ mod tests {
     fn no_addresses_is_an_unknown_host() {
         let (kind, _) = kind_and_message(connect_error("host", 22, &[]));
         assert_eq!(kind, UnknownHost);
+    }
+
+    struct NeverAnswersLogin {
+        asked: Arc<Notify>,
+    }
+
+    impl server::Handler for NeverAnswersLogin {
+        type Error = russh::Error;
+
+        async fn auth_none(&mut self, _user: &str) -> std::result::Result<server::Auth, Self::Error> {
+            self.asked.notify_one();
+            std::future::pending().await
+        }
+    }
+
+    /// Serves one client. The returned task ends when the client hangs up.
+    async fn serve_without_answering_login(asked: Arc<Notify>) -> (u16, JoinHandle<()>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let key = include_str!("../../Tests/Data/id_ed25519");
+        let config = server::Config {
+            keys: vec![russh::keys::decode_secret_key(key, None).unwrap()],
+            ..Default::default()
+        };
+        let until_hang_up = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let (mut from_client, mut to_client) = client.into_split();
+            let (near, far) = tokio::io::duplex(64 * 1024);
+            let (mut from_server, mut to_server) = tokio::io::split(near);
+            tokio::spawn(async move { tokio::io::copy(&mut from_server, &mut to_client).await });
+            tokio::spawn(server::run_stream(Arc::new(config), far, NeverAnswersLogin { asked }));
+            let _ = tokio::io::copy(&mut from_client, &mut to_server).await;
+        });
+        (port, until_hang_up)
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_login_the_server_never_answers_lets_the_session_close() {
+        let asked = Arc::new(Notify::new());
+        let (port, until_hang_up) = serve_without_answering_login(asked.clone()).await;
+        let cancellation = Cancellation::new();
+        let session = connect("127.0.0.1".into(), port, 60, cancellation.clone()).await.unwrap();
+
+        let login = {
+            let session = session.clone();
+            tokio::spawn(async move { session.authenticate_none("user".into()).await })
+        };
+        asked.notified().await;
+        cancellation.cancel();
+
+        timeout(Duration::from_secs(5), async {
+            let result = login.await.unwrap();
+            assert!(matches!(result, Err(RusshError::Closed { .. })), "{result:?}");
+            session.close().await;
+            until_hang_up.await.unwrap();
+        })
+        .await
+        .expect("cancelling should end the login and free the connection");
     }
 }

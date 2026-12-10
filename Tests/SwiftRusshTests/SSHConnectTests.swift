@@ -381,6 +381,19 @@ struct SSHConnectTests {
       (error as? SSHError)?.connectionFailure == .timedOut
     }
   }
+
+  @Test(.timeLimit(.minutes(1)))
+  func cancellingAnUnansweredConnectThrowsCancellationError() async throws {
+    let silent = try IPv4LoopbackListener()
+    let task = Task {
+      try await SSHClient.connect(
+        host: "127.0.0.1", port: silent.port, user: user, hostKey: .acceptingAny,
+        timeout: .seconds(300))
+    }
+    try await Task.sleep(for: .milliseconds(200))
+    task.cancel()
+    await #expect(throws: CancellationError.self) { try await task.value }
+  }
 }
 
 private func openDescriptorCount() throws -> Int {

@@ -601,6 +601,138 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+/**
+ * Stops work from Swift. UniFFI doesn't tell Rust when a Swift task is
+ * cancelled, so the task has to cancel one of these itself.
+ */
+public protocol CancellationProtocol: AnyObject, Sendable {
+    
+    func cancel() 
+    
+}
+/**
+ * Stops work from Swift. UniFFI doesn't tell Rust when a Swift task is
+ * cancelled, so the task has to cancel one of these itself.
+ */
+open class Cancellation: CancellationProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_russh_ffi_fn_clone_cancellation(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_russh_ffi_fn_constructor_cancellation_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_russh_ffi_fn_free_cancellation(handle, $0) }
+    }
+
+    
+
+    
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_russh_ffi_fn_method_cancellation_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCancellation: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = Cancellation
+
+    public static func lift(_ handle: UInt64) throws -> Cancellation {
+        return Cancellation(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: Cancellation) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Cancellation {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: Cancellation, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCancellation_lift(_ handle: UInt64) throws -> Cancellation {
+    return try FfiConverterTypeCancellation.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCancellation_lower(_ value: Cancellation) -> UInt64 {
+    return FfiConverterTypeCancellation.lower(value)
+}
+
+
+
+
+
+
 public protocol DirectoryProtocol: AnyObject, Sendable {
     
     func checkOpen() throws 
@@ -3103,11 +3235,15 @@ fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: In
         print("uniffiFutureContinuationCallback invalid handle")
     }
 }
-public func connect(host: String, port: UInt16, timeoutSecs: UInt64)async throws  -> Session  {
+/**
+ * Cancelling `cancellation` stops the connection attempt, and later any login
+ * still waiting for the server.
+ */
+public func connect(host: String, port: UInt16, timeoutSecs: UInt64, cancellation: Cancellation)async throws  -> Session  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_russh_ffi_fn_func_connect(FfiConverterString.lower(host),FfiConverterUInt16.lower(port),FfiConverterUInt64.lower(timeoutSecs)
+                uniffi_russh_ffi_fn_func_connect(FfiConverterString.lower(host),FfiConverterUInt16.lower(port),FfiConverterUInt64.lower(timeoutSecs),FfiConverterTypeCancellation_lower(cancellation)
                 )
             },
             pollFunc: ffi_russh_ffi_rust_future_poll_u64,
@@ -3133,7 +3269,7 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_russh_ffi_checksum_func_connect() != 48316) {
+    if (uniffi_russh_ffi_checksum_func_connect() != 22422) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_method_execchannel_close() != 58485) {
@@ -3149,6 +3285,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_method_privatekey_key_type() != 44328) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_russh_ffi_checksum_method_cancellation_cancel() != 18095) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_method_session_open_channel() != 4866) {
@@ -3248,6 +3387,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_constructor_privatekey_decode() != 10611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_russh_ffi_checksum_constructor_cancellation_new() != 47211) {
         return InitializationResult.apiChecksumMismatch
     }
 
