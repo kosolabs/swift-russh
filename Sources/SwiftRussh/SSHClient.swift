@@ -29,9 +29,12 @@ public struct SSHClient: Sendable {
   private let session: Session
   public let hostKey: SSHHostKey
 
-  private init(host: String, port: UInt16, timeout: Duration) async throws(SSHError) {
+  private init(
+    host: String, port: UInt16, timeout: Duration, cancellation: Cancellation
+  ) async throws(SSHError) {
     let session = try await bridge {
-      try await RusshFFI.connect(host: host, port: port, timeoutSecs: timeout.secondsRoundedUp)
+      try await RusshFFI.connect(
+        host: host, port: port, timeoutSecs: timeout.secondsRoundedUp, cancellation: cancellation)
     }
     do {
       hostKey = SSHHostKey(try bridge { try session.hostKey() })
@@ -59,23 +62,45 @@ public struct SSHClient: Sendable {
     host: String, port: UInt16 = 22, user: String, auth: SSHAuthMethod = .none,
     hostKey validateHostKey: SSHHostKeyValidator, timeout: Duration = .seconds(60)
   ) async throws -> SSHClient {
-    let client = try await SSHClient(host: host, port: port, timeout: timeout)
-    do {
-      try await validateHostKey(client.hostKey)
-      try await client.authenticate(user: user, auth: auth)
-      return client
-    } catch {
-      await client.close()
-      throw error
+    try await withCancellation { cancellation in
+      let client = try await SSHClient(
+        host: host, port: port, timeout: timeout, cancellation: cancellation)
+      do {
+        try await validateHostKey(client.hostKey)
+        try await client.authenticate(user: user, auth: auth)
+        return client
+      } catch {
+        await client.close()
+        throw error
+      }
     }
   }
 
   public static func hostKey(
     host: String, port: UInt16 = 22, timeout: Duration = .seconds(60)
   ) async throws -> SSHHostKey {
-    let client = try await SSHClient(host: host, port: port, timeout: timeout)
-    await client.close()
-    return client.hostKey
+    try await withCancellation { cancellation in
+      let client = try await SSHClient(
+        host: host, port: port, timeout: timeout, cancellation: cancellation)
+      await client.close()
+      return client.hostKey
+    }
+  }
+
+  private static func withCancellation<T: Sendable>(
+    _ body: (Cancellation) async throws -> T
+  ) async throws -> T {
+    let cancellation = Cancellation()
+    return try await withTaskCancellationHandler {
+      do {
+        return try await body(cancellation)
+      } catch {
+        try Task.checkCancellation()
+        throw error
+      }
+    } onCancel: {
+      cancellation.cancel()
+    }
   }
 
   @discardableResult
