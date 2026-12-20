@@ -14,8 +14,8 @@ let ffi: Target =
   )
   : .binaryTarget(
     name: "CRusshFFI",
-    url: "https://github.com/kosolabs/swift-russh/releases/download/v0.9.1/CRusshFFI.xcframework.zip",
-    checksum: "3936f95f91b2d3fd8e8d316d4a64a5486b40cbfe10b9ae5f81dafd41c14b3c1d"
+    url: "https://github.com/kosolabs/swift-russh/releases/download/v0.10.0/CRusshFFI.xcframework.zip",
+    checksum: "aa026f58526b867f3591aa861162d4958234af855ca940fa36b46c25655aaa20"
   )
 
 let package = Package(

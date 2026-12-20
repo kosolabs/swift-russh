@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/kosolabs/swift-russh/compare/v0.9.1...v0.10.0) (2026-12-20)
+
+
+### Features
+
+* write to an exec channel's stdin and send EOF ([#44](https://github.com/kosolabs/swift-russh/issues/44)) ([a2402e4](https://github.com/kosolabs/swift-russh/commit/a2402e44ad97d2611eee6894678c4a684a41a5a1))
+
 ## [0.9.1](https://github.com/kosolabs/swift-russh/compare/v0.9.0...v0.9.1) (2026-12-10)
 
 
