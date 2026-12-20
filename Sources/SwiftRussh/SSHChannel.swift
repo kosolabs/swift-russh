@@ -40,6 +40,14 @@ public struct SSHChannel: Sendable {
     Output(channel: channel, kind: .stderr)
   }
 
+  public func write(_ data: Data) async throws(SSHError) {
+    try await bridge { try await channel.write(data: data) }
+  }
+
+  public func sendEOF() async throws(SSHError) {
+    try await bridge { try await channel.sendEof() }
+  }
+
   public func exitStatus() async throws -> SSHExitStatus {
     SSHExitStatus(try await bridge { try await channel.exitStatus() })
   }

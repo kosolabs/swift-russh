@@ -896,6 +896,10 @@ public protocol ExecChannelProtocol: AnyObject, Sendable {
     
     func read(stream: StreamKind, maxLength: UInt32) async throws  -> Data
     
+    func sendEof() async throws 
+    
+    func write(data: Data) async throws 
+    
 }
 open class ExecChannel: ExecChannelProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -1011,6 +1015,38 @@ open func read(stream: StreamKind, maxLength: UInt32)async throws  -> Data  {
             completeFunc: ffi_russh_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_russh_ffi_rust_future_free_rust_buffer,
             liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeRusshError_lift
+        )
+}
+    
+open func sendEof()async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_russh_ffi_fn_method_execchannel_send_eof(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_russh_ffi_rust_future_poll_void,
+            completeFunc: ffi_russh_ffi_rust_future_complete_void,
+            freeFunc: ffi_russh_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeRusshError_lift
+        )
+}
+    
+open func write(data: Data)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_russh_ffi_fn_method_execchannel_write(
+                        self.uniffiCloneHandle(),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_russh_ffi_rust_future_poll_void,
+            completeFunc: ffi_russh_ffi_rust_future_complete_void,
+            freeFunc: ffi_russh_ffi_rust_future_free_void,
+            liftFunc: { $0 },
             errorHandler: FfiConverterTypeRusshError_lift
         )
 }
@@ -3282,6 +3318,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_method_execchannel_read() != 8005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_russh_ffi_checksum_method_execchannel_send_eof() != 49130) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_russh_ffi_checksum_method_execchannel_write() != 48239) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_russh_ffi_checksum_method_privatekey_key_type() != 44328) {

@@ -187,6 +187,24 @@ impl ExecChannel {
         .await
     }
 
+    pub async fn write(self: Arc<Self>, data: Vec<u8>) -> Result<()> {
+        run(async move {
+            self.check_open()?;
+            self.writer.data_bytes(data).await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn send_eof(self: Arc<Self>) -> Result<()> {
+        run(async move {
+            self.check_open()?;
+            self.writer.eof().await?;
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn exit_status(self: Arc<Self>) -> Result<ExitStatus> {
         run(async move {
             self.check_open()?;

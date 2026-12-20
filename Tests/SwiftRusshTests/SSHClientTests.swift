@@ -72,6 +72,25 @@ struct SSHClientTests {
       }
     }
 
+    @Test func channelAnswersEachWriteBeforeEOF() async throws {
+      try await withAuthenticatedClient { ssh in
+        let (replies, status) = try await ssh.execute("cat") { channel in
+          var stdout = channel.stdout.makeAsyncIterator()
+          var replies: [Data?] = []
+          for line in ["one\n", "two\n"] {
+            try await channel.write(Data(line.utf8))
+            replies.append(try await stdout.next())
+          }
+          try await channel.sendEOF()
+          replies.append(try await stdout.next())
+          return (replies, try await channel.exitStatus())
+        }
+
+        #expect(replies == [Data("one\n".utf8), Data("two\n".utf8), nil])
+        #expect(status == .exited(code: 0))
+      }
+    }
+
     @Test func executeWithSignalSucceeds() async throws {
       try await withAuthenticatedClient { ssh in
         let proc = try await ssh.execute("kill -9 $$")
