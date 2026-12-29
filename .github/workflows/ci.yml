@@ -9,7 +9,7 @@ on:
 jobs:
   functional-tests:
     name: Functional Tests
-    runs-on: ${{ vars.USE_STANDBY_RUNNERS && 'standby-macos' || 'macos-latest' }}
+    runs-on: ${{ vars.USE_MAC_STANDBY_RUNNERS && 'standby-macos' || 'macos-latest' }}
     permissions:
       actions: write
       contents: read
